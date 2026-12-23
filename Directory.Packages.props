@@ -5,7 +5,7 @@
 
   <ItemGroup Label="Library">
     <PackageVersion Include="System.Text.Json" Version="9.0.1" />
-    <PackageVersion Include="YamlDotNet" Version="13.0.1" />
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 
   <ItemGroup Label="Build">
