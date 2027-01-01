@@ -31,6 +31,9 @@ jobs:
     name: Publish NuGet packages
     needs: check
     environment: AsyncAPI 
+    permissions:
+      contents: read
+      id-token: write
     strategy:
       matrix:
         package-name: [ "ByteBard.AsyncAPI", "ByteBard.AsyncAPI.Readers", "ByteBard.AsyncAPI.Bindings" ]
@@ -45,5 +48,19 @@ jobs:
       - name: Build ${{ matrix.package-name }} project and pack NuGet package
         run: dotnet pack src/${{ matrix.package-name }}/${{ matrix.package-name }}.csproj -c Release -o out-${{ matrix.package-name }} -p:PackageVersion=${{ needs.check.outputs.version }}-beta.${{github.run_number}}
 
-      - name: Push generated package to GitHub Packages registry
-        run: dotnet nuget push out-${{ matrix.package-name }}/*.nupkg -s https://api.nuget.org/v3/index.json --skip-duplicate -n --api-key ${{secrets.NUGET}}
+      - name: Authenticate to NuGet
+        uses: NuGet/login@v1
+        id: nuget-login
+        with:
+          user: VisualBean
+
+      - name: Push generated package to nuget.org
+        env:
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
+        run: >
+          dotnet nuget push
+          out-${{ matrix.package-name }}/*.nupkg
+          --source https://api.nuget.org/v3/index.json
+          --skip-duplicate
+          --no-symbols
+          --api-key "$NUGET_API_KEY"
