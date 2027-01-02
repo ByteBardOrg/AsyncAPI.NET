@@ -83,9 +83,22 @@
                             throw new JsonException("YAML mapping keys must be scalar values.");
                         }
 
+                        var keyStats = YamlConversionGuard.ScalarStats(key);
+                        if (trackStats)
+                        {
+                            if (guard.TryGetStats(key, out var knownKey))
+                            {
+                                guard.CountAliasUse(knownKey, depth + 1);
+                            }
+                            else
+                            {
+                                guard.RecordStats(key, keyStats);
+                            }
+                        }
+
                         var child = pair.Value.ConvertNode(cultureInfo, guard, depth + 1, trackStats);
                         json[key.Value] = child.Node;
-                        size += YamlConversionGuard.ScalarStats(key).Size + child.Stats.Size;
+                        size += keyStats.Size + child.Stats.Size;
                         height = Math.Max(height, child.Stats.Height + 1);
                     }
 
