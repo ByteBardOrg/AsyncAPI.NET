@@ -1,5 +1,6 @@
 namespace ByteBard.AsyncAPI.Readers
 {
+    using System;
     using System.IO;
     using System.Linq;
     using System.Text.Json;
@@ -9,6 +10,7 @@ namespace ByteBard.AsyncAPI.Readers
     using ByteBard.AsyncAPI.Models;
     using ByteBard.AsyncAPI.Models.Interfaces;
     using ByteBard.AsyncAPI.Readers.Interface;
+    using YamlDotNet.Core;
     using YamlDotNet.RepresentationModel;
 
     /// <summary>
@@ -119,7 +121,15 @@ namespace ByteBard.AsyncAPI.Readers
         static JsonNode LoadYamlDocument(TextReader input, AsyncApiReaderSettings settings)
         {
             var yamlStream = new YamlStream();
-            yamlStream.Load(input);
+            try
+            {
+                yamlStream.Load(new ScalarKeyParser(new Parser(input)));
+            }
+            catch (InvalidOperationException ex) when (ex.Message == "The maximum depth has been exceeded.")
+            {
+                throw new JsonException("The document nests too deep.", ex);
+            }
+
             return yamlStream.Documents.First().ToJsonNode(settings.CultureInfo);
         }
     }
