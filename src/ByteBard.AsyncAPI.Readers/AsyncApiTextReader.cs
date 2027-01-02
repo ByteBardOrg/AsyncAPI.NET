@@ -10,6 +10,7 @@ namespace ByteBard.AsyncAPI.Readers
     using ByteBard.AsyncAPI.Models;
     using ByteBard.AsyncAPI.Models.Interfaces;
     using ByteBard.AsyncAPI.Readers.Interface;
+    using YamlDotNet.Core;
     using YamlDotNet.RepresentationModel;
 
     /// <summary>
@@ -122,7 +123,7 @@ namespace ByteBard.AsyncAPI.Readers
             var yamlStream = new YamlStream();
             try
             {
-                yamlStream.Load(input);
+                yamlStream.Load(new ScalarKeyParser(new Parser(input)));
             }
             catch (InvalidOperationException ex) when (ex.Message == "The maximum depth has been exceeded.")
             {
