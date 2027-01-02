@@ -14,6 +14,7 @@ namespace ByteBard.AsyncAPI.Readers
     using ByteBard.AsyncAPI.Readers.Services;
     using ByteBard.AsyncAPI.Services;
     using ByteBard.AsyncAPI.Validations;
+    using YamlDotNet.Core;
     using YamlDotNet.RepresentationModel;
 
     /// <summary>
@@ -346,7 +347,7 @@ namespace ByteBard.AsyncAPI.Readers
             {
                 var reader = new StreamReader(stream);
                 var yamlStream = new YamlStream();
-                yamlStream.Load(reader);
+                yamlStream.Load(new ScalarKeyParser(new Parser(reader)));
                 return yamlStream.Documents.First().ToJsonNode(this.settings.CultureInfo);
             }
 
