@@ -90,6 +90,46 @@
             document.Components.Schemas.Should().ContainKeys("first", "second");
         }
 
+        /// <summary>
+        /// Hashing this key would visit about 10^13 nodes, so a regression shows up as a timeout rather than a hang.
+        /// </summary>
+        [Test]
+        public void Read_RefusesAKeyBuiltFromNestedAliasesBeforeHashingIt()
+        {
+            var yaml = Header + NestedAliases(12) + "x-k:\n  ? *a12\n  : v\n";
+            AsyncApiDiagnostic diagnostic = null;
+
+            var read = Task.Run(() => new AsyncApiStringReader().Read(yaml, out diagnostic));
+
+            read.Wait(TimeSpan.FromSeconds(10)).Should().BeTrue();
+            diagnostic.Errors.Should().ContainSingle().Which.Message.Should().Contain("must be scalar");
+        }
+
+        [Test]
+        public void Read_ReportsACollectionKeyInAnExternalReference()
+        {
+            var loader = new SingleDocumentLoader("type: string\nx-a: &a [x]\nx-k:\n  ? *a\n  : v\n");
+            var settings = new AsyncApiReaderSettings
+            {
+                ReferenceResolution = ReferenceResolutionSetting.ResolveAllReferences,
+                ExternalReferenceLoader = loader,
+            };
+            var yaml = Header +
+                """
+                channels:
+                  test:
+                    messages:
+                      test:
+                        payload:
+                          $ref: './payload.yaml'
+                """;
+
+            new AsyncApiStringReader(settings).Read(yaml, out var diagnostic);
+
+            loader.Loaded.Should().BeTrue();
+            diagnostic.Errors.Should().Contain(error => error.Message.Contains("must be scalar"));
+        }
+
         [Test]
         public void Read_FollowsAliasesToScalarsAsKeys()
         {
@@ -119,6 +159,11 @@
             yield return new TestCaseData(NestedAliases(20), "too much").SetName("{m}(nested aliases)");
             yield return new TestCaseData(DeepAliases(), "too deep").SetName("{m}(nesting built from aliases)");
             yield return new TestCaseData(RepeatedKeyAliases(), "too much").SetName("{m}(aliases as keys)");
+            yield return new TestCaseData("x-k:\n  ? [a, b]\n  : v\n", "must be scalar").SetName("{m}(sequence as key)");
+            yield return new TestCaseData("x-k: { ? { a: b } : v }\n", "must be scalar").SetName("{m}(mapping as key)");
+            yield return new TestCaseData("x-a: &a [x]\nx-k:\n  ? *a\n  : v\n", "must be scalar").SetName("{m}(alias to a collection as key)");
+            yield return new TestCaseData("x-k: &a { *a : v }\n", "must be scalar").SetName("{m}(alias to the enclosing mapping as key)");
+            yield return new TestCaseData("x-k:\n  ? *f\n  : v\nx-f: &f x\n", "must follow its anchor").SetName("{m}(forward alias as key)");
             yield return new TestCaseData($"x-a: {new string('[', 200)}{new string(']', 200)}\n", "too deep").SetName("{m}(nesting spelled out)");
         }
 
