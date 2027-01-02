@@ -1,10 +1,7 @@
 module.exports = {
   branches: [
     "vnext",
-    {
-      name: "v4",
-      range: "4.x",
-    },
+    "v4",
     {
       name: "v3",
       range: "3.x",
