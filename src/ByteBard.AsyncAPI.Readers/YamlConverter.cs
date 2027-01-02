@@ -2,6 +2,7 @@
 {
     using System;
     using System.Globalization;
+    using System.Text.Json;
     using System.Text.Json.Nodes;
     using YamlDotNet.Core;
     using YamlDotNet.RepresentationModel;
@@ -15,36 +16,116 @@
 
         public static JsonObject ToJsonObject(this YamlMappingNode yamlMappingNode, CultureInfo cultureInfo)
         {
-            var node = new JsonObject();
-            foreach (var keyValuePair in yamlMappingNode)
-            {
-                var key = ((YamlScalarNode)keyValuePair.Key).Value!;
-                node[key] = keyValuePair.Value.ToJsonNode(cultureInfo);
-            }
-
-            return node;
+            return (JsonObject)yamlMappingNode.ToJsonNode(cultureInfo);
         }
 
         public static JsonArray ToJsonArray(this YamlSequenceNode yaml, CultureInfo cultureInfo)
         {
-            var node = new JsonArray();
-            foreach (var value in yaml)
-            {
-                node.Add(value.ToJsonNode(cultureInfo));
-            }
-
-            return node;
+            return (JsonArray)yaml.ToJsonNode(cultureInfo);
         }
 
         public static JsonNode ToJsonNode(this YamlNode yaml, CultureInfo cultureInfo)
         {
-            return yaml switch
+            return yaml.ConvertNode(cultureInfo, new YamlConversionGuard(), 0, true).Node;
+        }
+
+        private static ConversionResult ConvertNode(
+            this YamlNode yaml,
+            CultureInfo cultureInfo,
+            YamlConversionGuard guard,
+            int depth,
+            bool trackStats)
+        {
+            if (yaml is YamlScalarNode scalar)
             {
-                YamlMappingNode map => map.ToJsonObject(cultureInfo),
-                YamlSequenceNode seq => seq.ToJsonArray(cultureInfo),
-                YamlScalarNode scalar => scalar.ToJsonValue(cultureInfo),
-                _ => throw new NotSupportedException("This yaml isn't convertible to JSON"),
-            };
+                var scalarStats = YamlConversionGuard.ScalarStats(scalar);
+                if (trackStats && guard.TryGetStats(yaml, out var knownScalar))
+                {
+                    guard.CountAliasUse(knownScalar, depth);
+                    return new ConversionResult(scalar.ToJsonValue(cultureInfo), knownScalar);
+                }
+
+                var scalarValue = scalar.ToJsonValue(cultureInfo);
+                if (trackStats)
+                {
+                    guard.RecordStats(yaml, scalarStats);
+                }
+
+                return new ConversionResult(scalarValue, scalarStats);
+            }
+
+            if (guard.IsAncestor(yaml))
+            {
+                throw new JsonException("The alias refers to a node that contains it.");
+            }
+
+            if (trackStats && guard.TryGetStats(yaml, out var known))
+            {
+                guard.CountAliasUse(known, depth);
+                var copy = yaml.ConvertNode(cultureInfo, guard, depth, false).Node;
+                return new ConversionResult(copy, known);
+            }
+
+            guard.ThrowIfTooDeep(depth);
+
+            guard.Enter(yaml);
+            try
+            {
+                if (yaml is YamlMappingNode mapping)
+                {
+                    var json = new JsonObject();
+                    var size = 1L;
+                    var height = 1;
+                    foreach (var pair in mapping)
+                    {
+                        if (pair.Key is not YamlScalarNode key || key.Value is null)
+                        {
+                            throw new JsonException("YAML mapping keys must be scalar values.");
+                        }
+
+                        var child = pair.Value.ConvertNode(cultureInfo, guard, depth + 1, trackStats);
+                        json[key.Value] = child.Node;
+                        size += YamlConversionGuard.ScalarStats(key).Size + child.Stats.Size;
+                        height = Math.Max(height, child.Stats.Height + 1);
+                    }
+
+                    var mappingStats = new YamlConversionGuard.NodeStats(size, height);
+                    if (trackStats)
+                    {
+                        guard.RecordStats(yaml, mappingStats);
+                    }
+
+                    return new ConversionResult(json, mappingStats);
+                }
+
+                if (yaml is YamlSequenceNode sequence)
+                {
+                    var json = new JsonArray();
+                    var size = 1L;
+                    var height = 1;
+                    foreach (var value in sequence)
+                    {
+                        var child = value.ConvertNode(cultureInfo, guard, depth + 1, trackStats);
+                        json.Add(child.Node);
+                        size += child.Stats.Size;
+                        height = Math.Max(height, child.Stats.Height + 1);
+                    }
+
+                    var sequenceStats = new YamlConversionGuard.NodeStats(size, height);
+                    if (trackStats)
+                    {
+                        guard.RecordStats(yaml, sequenceStats);
+                    }
+
+                    return new ConversionResult(json, sequenceStats);
+                }
+
+                throw new NotSupportedException("This yaml isn't convertible to JSON");
+            }
+            finally
+            {
+                guard.Exit();
+            }
         }
 
         private static JsonValue ToJsonValue(this YamlScalarNode yaml, CultureInfo cultureInfo)
@@ -66,6 +147,19 @@
                 default:
                     throw new ArgumentOutOfRangeException();
             }
+        }
+
+        private readonly struct ConversionResult
+        {
+            public ConversionResult(JsonNode node, YamlConversionGuard.NodeStats stats)
+            {
+                this.Node = node;
+                this.Stats = stats;
+            }
+
+            public JsonNode Node { get; }
+
+            public YamlConversionGuard.NodeStats Stats { get; }
         }
     }
 }
