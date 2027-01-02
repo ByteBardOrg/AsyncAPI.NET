@@ -90,6 +90,17 @@
             document.Components.Schemas.Should().ContainKeys("first", "second");
         }
 
+        [Test]
+        public void Read_FollowsAliasesToScalarsAsKeys()
+        {
+            var yaml = Header + "x-name: &n shared\nx-a:\n  *n : first\nx-b:\n  *n : second\n";
+
+            var document = new AsyncApiStringReader().Read(yaml, out var diagnostic);
+
+            diagnostic.Errors.Should().BeEmpty();
+            document.Extensions.Should().ContainKeys("x-name", "x-a", "x-b");
+        }
+
         /// <summary>
         /// Hashing this key would visit about 10^13 nodes, so a regression shows up as a timeout rather than a hang.
         /// </summary>
@@ -147,6 +158,7 @@
             yield return new TestCaseData("x-a: &x [*y]\nx-b: &y [*x]\n", "contains it").SetName("{m}(forward cyclic aliases)");
             yield return new TestCaseData(NestedAliases(20), "too much").SetName("{m}(nested aliases)");
             yield return new TestCaseData(DeepAliases(), "too deep").SetName("{m}(nesting built from aliases)");
+            yield return new TestCaseData(RepeatedKeyAliases(), "too much").SetName("{m}(aliases as keys)");
             yield return new TestCaseData("x-k:\n  ? [a, b]\n  : v\n", "must be scalar").SetName("{m}(sequence as key)");
             yield return new TestCaseData("x-k: { ? { a: b } : v }\n", "must be scalar").SetName("{m}(mapping as key)");
             yield return new TestCaseData("x-a: &a [x]\nx-k:\n  ? *a\n  : v\n", "must be scalar").SetName("{m}(alias to a collection as key)");
@@ -162,6 +174,18 @@
             for (var level = 1; level <= levels; level++)
             {
                 yaml.Append($"x-a{level}: &a{level} [{string.Join(", ", Enumerable.Repeat($"*a{level - 1}", 10))}]\n");
+            }
+
+            return yaml.ToString();
+        }
+
+        /// <summary>A 10,000-character key used as the key of 1,000 mappings expands to about ten million characters.</summary>
+        private static string RepeatedKeyAliases()
+        {
+            var yaml = new StringBuilder($"x-key: &k '{new string('k', 10_000)}'\nx-list:\n");
+            for (var i = 0; i < 1_000; i++)
+            {
+                yaml.Append("  - { *k : v }\n");
             }
 
             return yaml.ToString();
